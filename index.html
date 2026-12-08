@@ -125,7 +125,7 @@ input[type=range]:focus-visible{outline:2px solid var(--org);outline-offset:2px}
 .list li:hover{background:var(--hov)}
 .list li.cur{color:#fff;background:var(--sel)}
 .list li .n{color:var(--grn2);width:2.2em;text-align:right;flex:none}.list li.cur .n{color:#bcd}
-.list li .t{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.list li .t{flex:1;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.1;overflow-wrap:anywhere}
 .list li .d{flex:none;white-space:nowrap}
 .list li .x{flex:none;width:32px;height:32px;border:0;background:none;color:inherit;font:inherit;cursor:pointer;opacity:.6}
 .list li .x:hover{opacity:1;color:var(--org)}
@@ -231,11 +231,44 @@ function addYT(txt){
 }
 
 // ---------- Fichiers ----------
+// Lecture des étiquettes du MP3 (ID3) : chanteur et titre
+const be32=(b,i)=>((b[i]<<24)|(b[i+1]<<16)|(b[i+2]<<8)|b[i+3])>>>0;
+const sync=(b,i)=>(b[i]&127)<<21|(b[i+1]&127)<<14|(b[i+2]&127)<<7|(b[i+3]&127);
+function decTxt(b){
+  if(!b.length)return'';const e=b[0];let d=b.subarray(1),enc='latin1';
+  if(e===3)enc='utf-8';else if(e===2)enc='utf-16be';else if(e===1){enc=d[0]===0xFE&&d[1]===0xFF?'utf-16be':'utf-16le';if((d[0]===0xFE&&d[1]===0xFF)||(d[0]===0xFF&&d[1]===0xFE))d=d.subarray(2)}
+  try{return new TextDecoder(enc).decode(d).replace(/\uFEFF/g,'').replace(/\0+$/,'').replace(/\0+/g,', ').trim()}catch(x){return''}
+}
+async function readTags(blob){
+  let title='',artist='';
+  try{
+    const h=new Uint8Array(await blob.slice(0,262144).arrayBuffer());
+    if(h[0]===73&&h[1]===68&&h[2]===51){
+      const v=h[3],end=Math.min(10+sync(h,6),h.length);let p=10;
+      if(v>2&&h[5]&64)p+=v===4?sync(h,10):be32(h,10)+4;
+      while(p+10<end){
+        let id,fs,hd;
+        if(v===2){id=String.fromCharCode(h[p],h[p+1],h[p+2]);fs=(h[p+3]<<16)|(h[p+4]<<8)|h[p+5];hd=6}
+        else{id=String.fromCharCode(h[p],h[p+1],h[p+2],h[p+3]);fs=v===4?sync(h,p+4):be32(h,p+4);hd=10}
+        if(!/^[A-Z0-9]{3,4}$/.test(id)||fs<=0||p+hd+fs>h.length)break;
+        if(id==='TIT2'||id==='TT2')title=decTxt(h.subarray(p+hd,p+hd+fs));
+        if(id==='TPE1'||id==='TP1')artist=decTxt(h.subarray(p+hd,p+hd+fs));
+        p+=hd+fs;
+      }
+    }
+    if(!title&&blob.size>128){
+      const t=new Uint8Array(await blob.slice(blob.size-128).arrayBuffer());
+      if(t[0]===84&&t[1]===65&&t[2]===71){const d=new TextDecoder('latin1'),f=a=>d.decode(a).replace(/\0.*$/s,'').trim();title=f(t.subarray(3,33));artist=f(t.subarray(33,63))}
+    }
+  }catch(x){}
+  return{title,artist};
+}
 function pushTrack(id,name,blob){
   const t={id,name,kind:'file',url:URL.createObjectURL(blob),dur:NaN,size:blob.size};
   tracks.push(t);
   const p=new Audio();p.preload='metadata';p.src=t.url;
   p.onloadedmetadata=()=>{t.dur=p.duration;render();p.removeAttribute('src')};
+  readTags(blob).then(g=>{if(!g.title)return;const n=g.artist?g.artist+' – '+g.title:g.title;if(n!==t.name){t.name=n;render();if(tracks[cur]===t)showTitle()}});
 }
 function addFiles(files){
   const ok=[...files].filter(f=>f.type.startsWith('audio/')||/\.(mp3|ogg|wav|flac|m4a|aac|opus)$/i.test(f.name));
