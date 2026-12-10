@@ -259,11 +259,17 @@ const saveYT=t=>DB.put({id:t.id,name:t.name,kind:'yt',vid:t.vid,named:!!t.named}
 let customNames={};try{customNames=JSON.parse(localStorage.getItem('boune-names')||'{}')||{}}catch(e){customNames={}}
 const saveNames=()=>{try{localStorage.setItem('boune-names',JSON.stringify(customNames))}catch(e){}};
 function applyCustom(t){const c=customNames[t.id];if(c){t.name=c;t.named=true}}
-function pushYT(id,name,vid,named){const t={id,name,kind:'yt',vid,dur:NaN,size:0,named:!!named};applyCustom(t);tracks.push(t);return t}
+function pushYT(id,name,vid,named){const t={id,name:named?fmtName(name):name,kind:'yt',vid,dur:NaN,size:0,named:!!named};applyCustom(t);tracks.push(t);return t}
 // « Artiste – Chanson » : on retire les mentions (Official Video), (Lyrics), « - Topic »…
 const tidy=s=>String(s||'').replace(/\s*[\(\[][^\)\]]*(official|officiel|video|vidéo|clip|lyric|parole|audio|visuali[sz]er|hd|4k|remaster)[^\)\]]*[\)\]]/gi,'').replace(/\s*[|｜].*$/,'').replace(/\s+/g,' ').trim();
 const artistOf=a=>String(a||'').replace(/\s*-\s*Topic$/i,'').replace(/\s*VEVO$/i,'').replace(/\s*(official|officiel)$/i,'').trim();
-function niceName(title,author){const t=tidy(title)||String(title||'');if(/\s[-–—]\s/.test(t))return t.replace(/\s[-–—]\s/,' – ');const a=artistOf(author);return a?a+' – '+t:t}
+// Format unique : « Artiste - Morceau », artiste avec une majuscule à chaque mot et le reste en minuscules
+const capWords=s=>String(s).toLocaleLowerCase('fr').replace(/(^|[\s\-\/(&.])(\p{L})/gu,(m,a,b)=>a+b.toLocaleUpperCase('fr'));
+const cleanTitle=s=>{let t=tidy(s).replace(/[*_]+/g,' ').replace(/\s+(hd|hq|4k|1080p|720p)$/i,'').replace(/\s+/g,' ').trim();
+  const L=t.replace(/[^\p{L}]/gu,'');if(L&&(L===L.toUpperCase()||L===L.toLowerCase()))t=capWords(t);return t};
+function fmtName(raw){const s=String(raw||'').replace(/\s+/g,' ').trim(),p=s.split(/\s+[-–—]\s+/);
+  if(p.length>1&&p[0].trim())return capWords(p[0].trim())+' - '+cleanTitle(p.slice(1).join(' - '));return cleanTitle(s)}
+function niceName(title,author){const t=tidy(title)||String(title||'');if(/\s[-–—]\s/.test(t))return fmtName(t);const a=artistOf(author);return a?fmtName(a+' - '+t):cleanTitle(t)}
 function fetchTitle(t){
   if(customNames[t.id])return;
   const u=encodeURIComponent('https://www.youtube.com/watch?v='+t.vid);
@@ -315,11 +321,11 @@ async function readTags(blob){
   return{title,artist,album,genre};
 }
 function pushTrack(id,name,blob){
-  const t={id,name,kind:'file',url:URL.createObjectURL(blob),dur:NaN,size:blob.size};
+  const t={id,name:fmtName(name),kind:'file',url:URL.createObjectURL(blob),dur:NaN,size:blob.size};
   applyCustom(t);tracks.push(t);
   const p=new Audio();p.preload='metadata';p.src=t.url;
   p.onloadedmetadata=()=>{t.dur=p.duration;render();p.removeAttribute('src')};
-  readTags(blob).then(g=>{t.artist=g.artist||'';t.album=g.album||'';t.genre=g.genre||'';if(customNames[t.id])return;if(!g.title){if(g.album)render();return}const n=g.artist?g.artist+' – '+g.title:g.title;if(n!==t.name||g.album){t.name=n;render();if(tracks[cur]===t)showTitle()}});
+  readTags(blob).then(g=>{t.artist=g.artist||'';t.album=g.album||'';t.genre=g.genre||'';if(customNames[t.id])return;if(!g.title){if(g.album)render();return}const n=g.artist?fmtName(g.artist+' - '+g.title):cleanTitle(g.title);if(n!==t.name||g.album){t.name=n;render();if(tracks[cur]===t)showTitle()}});
 }
 function addFiles(files){
   const ok=[...files].filter(f=>f.type.startsWith('audio/')||/\.(mp3|ogg|wav|flac|m4a|aac|opus)$/i.test(f.name));
@@ -358,7 +364,7 @@ const curGroup=()=>view.startsWith('g:')?grp(view.slice(2)):null;
 // un morceau n'appartient qu'à un seul album
 function putIn(g,id){if(g.kind==='album')groups.forEach(x=>{if(x!==g&&x.kind==='album')x.ids=x.ids.filter(v=>v!==id)});if(!g.ids.includes(id))g.ids.push(id)}
 function addToOpenGroup(id){const g=curGroup();if(g&&!g.ids.includes(id)){g.ids.push(id);saveGroups()}}
-const artistKey=t=>{if(t.artist)return t.artist;const p=String(t.name).split(' – ');return p.length>1&&p[0].trim()?p[0].trim():'Artiste inconnu'};
+const artistKey=t=>{if(t.artist)return t.artist;const p=String(t.name).split(/\s[-–—]\s/);return p.length>1&&p[0].trim()?p[0].trim():'Artiste inconnu'};
 const userAlbum=t=>groups.find(g=>g.kind==='album'&&g.ids.includes(t.id));
 const albumKey=t=>{const a=userAlbum(t);return a?a.name:(t.album||(t.kind==='yt'?'Liens YouTube':'Sans album'))};
 const gLabel=g=>(g.kind==='album'?'◎ ':g.kind==='style'?'♫ ':'')+g.name;
