@@ -171,7 +171,7 @@ input[type=range]:focus-visible{outline:2px solid var(--org);outline-offset:2px}
 <section class="win pl" aria-label="Playlist">
 <div class="bar"><b>PLAYLIST</b><span class="line"></span></div>
 <div class="gbar" id="gbar" role="tablist" aria-label="Groupes"></div>
-<div class="gact" id="gact" hidden><span id="gname"></span><span class="sp"></span><button class="btn sm" id="gStyle" type="button" hidden>+ Style</button><button class="btn sm" id="gHide" type="button" aria-pressed="true" hidden>Afficher tout</button><button class="btn sm" id="gRen" type="button">Renommer</button><button class="btn sm warn" id="gDel" type="button">Supprimer</button></div>
+<div class="gact" id="gact" hidden><span id="gname"></span><span class="sp"></span><button class="btn sm" id="gAlbum" type="button" hidden>+ Album</button><button class="btn sm" id="gStyle" type="button" hidden>+ Style</button><button class="btn sm" id="gHide" type="button" aria-pressed="true" hidden>Afficher tout</button><button class="btn sm" id="gRen" type="button">Renommer</button><button class="btn sm warn" id="gDel" type="button">Supprimer</button></div>
 <form class="ytf" id="gForm" hidden>
 <div class="pg" id="gKind" role="group" aria-label="Type"><button type="button" class="chip" data-k="group" aria-pressed="true">Groupe</button><button type="button" class="chip" data-k="album" aria-pressed="false">◎ Album</button><button type="button" class="chip" data-k="style" aria-pressed="false">♫ Style</button></div>
 <label for="gIn" id="gLab">Nom du nouveau groupe</label>
@@ -201,7 +201,7 @@ input[type=range]:focus-visible{outline:2px solid var(--org);outline-offset:2px}
 <input type="file" id="fi" accept="audio/*,.mp3,.ogg,.wav,.flac,.m4a" multiple hidden>
 <input type="file" id="fd" webkitdirectory multiple hidden>
 </section>
-<p class="note">Ajoute tes MP3 ou des liens YouTube. Le bouton ＋ d'un morceau le range dans tes groupes, albums ou styles ; « Par album » et « Par style » les classent tout seuls. Raccourcis : espace, ← →. Tes morceaux restent sur ton appareil et la playlist est gardée pour la prochaine fois.</p>
+<p class="note">Ajoute tes MP3 ou des liens YouTube. Le bouton ＋ d'un morceau le range dans tes groupes, albums ou styles ; « Par album » et « Par style » montrent tes albums et tes styles. Raccourcis : espace, ← →. Tes morceaux restent sur ton appareil et la playlist est gardée pour la prochaine fois.</p>
 </div>
 
 <script>
@@ -350,17 +350,12 @@ const gWord=g=>g&&g.kind==='album'?'album':'groupe';
 const byName=(a,b)=>a.localeCompare(b,'fr',{numeric:true,sensitivity:'base'});
 function viewModel(){
   const rows=[],q=[];
-  if(view==='artist'||view==='album'){
-    const key=view==='artist'?artistKey:albumKey,m=new Map(),hid=hideStyled?filedIds():null;
-    tracks.forEach((t,i)=>{if(hid&&hid.has(t.id)&&!(view==='album'&&userAlbum(t)))return;const k=key(t);if(!m.has(k))m.set(k,[]);m.get(k).push(i)});
-    [...m.keys()].sort(byName).forEach(k=>{const is=m.get(k);rows.push({h:k,n:is.length,first:is[0]});is.forEach(i=>{rows.push({i});q.push(i)})});
-  }else if(view==='style'){
-    const seen=new Set(),styles=groups.filter(g=>g.kind==='style').sort((a,b)=>byName(a.name,b.name));
-    const add=i=>{rows.push({i});if(!seen.has(i)){seen.add(i);q.push(i)}};
-    styles.forEach(st=>{const is=st.ids.map(id=>tracks.findIndex(t=>t.id===id)).filter(i=>i>=0);rows.push({h:'♫ '+st.name,sid:st.id,n:is.length,first:is.length?is[0]:-1});is.forEach(add)});
-    const inSt=new Set(styles.flatMap(st=>st.ids)),m=new Map(),hid=hideStyled?filedIds():null;
-    tracks.forEach((t,i)=>{if(inSt.has(t.id)||(hid&&hid.has(t.id)))return;const k=t.genre||'Sans style';if(!m.has(k))m.set(k,[]);m.get(k).push(i)});
-    [...m.keys()].sort(byName).forEach(k=>{const is=m.get(k);rows.push({h:k,n:is.length,first:is[0]});is.forEach(add)});
+  if(view==='album'||view==='style'){
+    // seulement TES albums / TES styles, avec les titres que tu y as rangés
+    const seen=new Set(),list=groups.filter(g=>g.kind===view).sort((a,b)=>byName(a.name,b.name));
+    list.forEach(st=>{const is=st.ids.map(id=>tracks.findIndex(t=>t.id===id)).filter(i=>i>=0);
+      rows.push({h:(view==='album'?'◎ ':'♫ ')+st.name,sid:st.id,n:is.length,first:is.length?is[0]:-1});
+      is.forEach(i=>{rows.push({i});if(!seen.has(i)){seen.add(i);q.push(i)}})});
   }else{
     const g=curGroup();
     const hid=!g&&hideStyled?filedIds():null;
@@ -369,10 +364,11 @@ function viewModel(){
   return{rows,q};
 }
 function renderBar(){
-  const chips=[['all','Tout'],['album','Par album'],['style','Par style'],...groups.filter(g=>g.kind!=='style').map(g=>['g:'+g.id,gLabel(g)])];
+  const chips=[['all','Tout'],['album','Par album'],['style','Par style'],...groups.filter(g=>!g.kind).map(g=>['g:'+g.id,gLabel(g)])];
   $('gbar').innerHTML=chips.map(([v,l])=>`<button class="chip" role="tab" type="button" data-v="${esc(v)}" aria-selected="${v===view}">${esc(l)}</button>`).join('')+'<button class="chip add" type="button" data-new="1">+ Groupe</button>';
-  const g=curGroup(),st=view==='style',auto=['all','album','style'].includes(view);
-  $('gact').hidden=!g&&!auto;$('gRen').hidden=$('gDel').hidden=!g;$('gStyle').hidden=!st;$('gHide').hidden=!auto;
+  const g=curGroup(),st=view==='style',al=view==='album',auto=view==='all';
+  $('gact').hidden=!g&&!auto&&!st&&!al;$('gRen').hidden=$('gDel').hidden=!g;$('gStyle').hidden=!st;$('gAlbum').hidden=!al;$('gHide').hidden=!auto;
+  if(st||al){const n=groups.filter(x=>x.kind===view).length;$('gname').textContent=n?(al?'Tes albums':'Tes styles')+' ('+n+')':(al?'Crée ton premier album':'Crée ton premier style')}
   if(auto){const fid=filedIds(),n=tracks.filter(t=>fid.has(t.id)).length;
     $('gname').textContent=hideStyled?(n?n+(n>1?' titres rangés sont cachés':' titre rangé est caché'):'Les titres rangés seront cachés ici'):'Tous les titres sont affichés';
     $('gHide').textContent=hideStyled?'Afficher tout':'Cacher les rangés';$('gHide').setAttribute('aria-pressed',hideStyled)}
@@ -384,14 +380,14 @@ function render(){
   try{localStorage.setItem('boune-order',JSON.stringify(tracks.map(t=>t.id)))}catch(e){}
   if(view.startsWith('g:')&&!curGroup())view='all';
   if(!['all','album','style'].includes(view)&&!view.startsWith('g:'))view='all';
-  if(view.startsWith('g:')&&curGroup()&&curGroup().kind==='style')view='style';
+  if(view.startsWith('g:')&&curGroup()&&curGroup().kind)view=curGroup().kind;
   const L=$('list'),g=curGroup(),{rows,q}=viewModel();queue=q;
   renderBar();
   const drag=view==='all'||!!g;
   if(!tracks.length){L.innerHTML='<li class="empty" style="cursor:default">Playlist vide — ajoute des MP3<br>ou des liens YouTube</li>'}
-  else if(!rows.length){L.innerHTML=g?`<li class="empty" style="cursor:default">${g.kind==='album'?'Cet album est vide.':'Ce groupe est vide.'}<br>Va dans « Tout » et appuie sur ＋<br>à côté d'un morceau pour l'y ranger.</li>`:'<li class="empty" style="cursor:default">Tout est rangé, bravo !<br>Tes titres sont dans leurs groupes,<br>albums et styles.</li>'}
+  else if(!rows.length){L.innerHTML=g?`<li class="empty" style="cursor:default">Ce groupe est vide.<br>Va dans « Tout » et appuie sur ＋<br>à côté d'un morceau pour l'y ranger.</li>`:view==='album'?'<li class="empty" style="cursor:default">Aucun album pour l\'instant.<br>Appuie sur « + Album » pour en créer un.</li>':view==='style'?'<li class="empty" style="cursor:default">Aucun style pour l\'instant.<br>Appuie sur « + Style » pour en créer un.</li>':'<li class="empty" style="cursor:default">Tout est rangé, bravo !<br>Tes titres sont dans leurs groupes,<br>albums et styles.</li>'}
   else{let n=0;L.innerHTML=rows.map(r=>{
-    if(r.h!==undefined)return`<li class="h" data-p="${r.first}"><span class="t">▶ ${esc(r.h)}</span><span class="d">${r.n}</span>${r.sid?`<button class="g" type="button" data-es="${esc(r.sid)}" aria-label="Renommer ou supprimer ce style">✎</button>`:''}</li>`;
+    if(r.h!==undefined)return`<li class="h" data-p="${r.first}"><span class="t">▶ ${esc(r.h)}</span><span class="d">${r.n}</span>${r.sid?`<button class="g" type="button" data-es="${esc(r.sid)}" aria-label="Renommer ou supprimer">✎</button>`:''}</li>`;
     const i=r.i,t=tracks[i];n++;
     return`<li ${drag?'draggable="true"':''} data-i="${i}" class="${i===cur?'cur':''}"><span class="n">${n}.</span>${t.kind==='yt'?'<span class="k">YT</span>':''}<span class="t">${esc(t.name)}</span><span class="d">${fmt(t.dur)}</span><button class="g" data-g="${i}" aria-label="Ranger dans un groupe">＋</button><button class="x" data-x="${i}" aria-label="${g?'Retirer du groupe':'Supprimer'}">×</button></li>`}).join('')}
   $('count').textContent=q.length+(q.length>1?' morceaux':' morceau')+(q.length<tracks.length?' (sur '+tracks.length+')':'');
@@ -403,11 +399,11 @@ let gKindSel='group';
 let editSid=null;
 function setKind(k){gKindSel=k;$('gKind').querySelectorAll('[data-k]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===k));
   if(gMode!=='rename'&&gMode!=='restyle')$('gLab').textContent=k==='album'?'Nom du nouvel album':k==='style'?'Nom du nouveau style':'Nom du nouveau groupe'}
-function openGForm(mode,sid){gMode=mode;const g=mode==='restyle'?grp(sid):curGroup();editSid=sid||null;
-  $('gFormDel').hidden=mode!=='restyle';$('gFormDel').textContent='Supprimer ce style';delete $('gFormDel').dataset.armed;
-  $('gKind').hidden=mode==='rename'||mode==='restyle'||mode==='style';setKind(mode==='style'?'style':'group');
-  if(mode==='restyle'){$('gLab').textContent='Nouveau nom du style';$('gIn').value=g?g.name:'';$('gForm').hidden=false;$('gIn').focus();return}
-  $('gLab').textContent=mode==='rename'?'Nouveau nom '+(gWord(g)==='album'?'de l\'album':'du groupe'):mode==='style'?'Nom du nouveau style':'Nom du nouveau groupe';
+function openGForm(mode,sid){gMode=mode;const g=mode==='restyle'?grp(sid):curGroup();editSid=sid||null;const isAl=g&&g.kind==='album';
+  $('gFormDel').hidden=mode!=='restyle';$('gFormDel').textContent=isAl?'Supprimer cet album':'Supprimer ce style';delete $('gFormDel').dataset.armed;
+  $('gKind').hidden=mode==='rename'||mode==='restyle'||mode==='style'||mode==='album';setKind(mode==='style'||mode==='album'?mode:'group');
+  if(mode==='restyle'){$('gLab').textContent=isAl?'Nouveau nom de l\'album':'Nouveau nom du style';$('gIn').value=g?g.name:'';$('gForm').hidden=false;$('gIn').focus();return}
+  $('gLab').textContent=mode==='rename'?'Nouveau nom du groupe':mode==='style'?'Nom du nouveau style':mode==='album'?'Nom du nouvel album':'Nom du nouveau groupe';
   $('gIn').value=mode==='rename'&&g?g.name:'';$('gForm').hidden=false;$('gIn').focus()}
 function renderPick(){
   const t=tracks.find(x=>x.id===pickFor);if(!t){$('pick').hidden=true;return}
@@ -547,6 +543,7 @@ document.addEventListener('drop',e=>{if(!L.contains(e.target)){e.preventDefault(
 $('gbar').addEventListener('click',e=>{const c=e.target.closest('.chip');if(!c)return;if(c.dataset.new){openGForm('new');return}setView(c.dataset.v)});
 $('gRen').onclick=()=>openGForm('rename');
 $('gStyle').onclick=()=>openGForm('style');
+$('gAlbum').onclick=()=>openGForm('album');
 $('gHide').onclick=()=>{hideStyled=!hideStyled;try{localStorage.setItem('boune-hide',hideStyled?'1':'0')}catch(e){}render()};
 $('gFormDel').onclick=e=>{const b=e.currentTarget;if(!b.dataset.armed){b.dataset.armed='1';b.textContent='Confirmer ?';return}
   groups=groups.filter(x=>x.id!==editSid);saveGroups();$('gForm').hidden=true;render()};
@@ -559,7 +556,7 @@ $('gForm').addEventListener('submit',e=>{e.preventDefault();const name=$('gIn').
   if(gMode==='rename'){const g=curGroup();if(g)g.name=name}
   else if(gMode==='restyle'){const g=grp(editSid);if(g)g.name=name}
   else{const g={id:Date.now().toString(36)+Math.random().toString(36).slice(2,5),name,ids:[]};if(gKindSel!=='group')g.kind=gKindSel;groups.push(g);
-    if(gMode==='pick'&&pickFor!=null)putIn(g,pickFor);else view=g.kind==='style'?'style':'g:'+g.id}
+    if(gMode==='pick'&&pickFor!=null)putIn(g,pickFor);else view=g.kind||'g:'+g.id}
   saveGroups();$('gForm').hidden=true;render()});
 $('pickG').addEventListener('click',e=>{const c=e.target.closest('[data-pg]');if(!c)return;const g=grp(c.dataset.pg);if(!g)return;
   if(g.ids.includes(pickFor))g.ids=g.ids.filter(v=>v!==pickFor);else putIn(g,pickFor);saveGroups();render()});
