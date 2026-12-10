@@ -332,7 +332,8 @@ async function restore(){
 // ---------- Groupes ----------
 let groups=[],view='all',queue=[],pickFor=null,gMode='new',hideStyled=true;
 try{hideStyled=localStorage.getItem('boune-hide')!=='0'}catch(e){}
-const styledIds=()=>new Set(groups.filter(g=>g.kind==='style').flatMap(g=>g.ids));
+// titres rangés quelque part (groupe, album ou style) : cachés des listes automatiques
+const filedIds=()=>new Set(groups.flatMap(g=>g.ids));
 try{groups=JSON.parse(localStorage.getItem('boune-groups')||'[]').filter(g=>g&&g.id&&Array.isArray(g.ids))}catch(e){groups=[]}
 try{view=localStorage.getItem('boune-view')||'all'}catch(e){}
 const saveGroups=()=>{try{localStorage.setItem('boune-groups',JSON.stringify(groups));localStorage.setItem('boune-view',view)}catch(e){}};
@@ -350,30 +351,32 @@ const byName=(a,b)=>a.localeCompare(b,'fr',{numeric:true,sensitivity:'base'});
 function viewModel(){
   const rows=[],q=[];
   if(view==='artist'||view==='album'){
-    const key=view==='artist'?artistKey:albumKey,m=new Map(),hid=view==='artist'&&hideStyled?styledIds():null;
-    tracks.forEach((t,i)=>{if(hid&&hid.has(t.id))return;const k=key(t);if(!m.has(k))m.set(k,[]);m.get(k).push(i)});
+    const key=view==='artist'?artistKey:albumKey,m=new Map(),hid=hideStyled?filedIds():null;
+    tracks.forEach((t,i)=>{if(hid&&hid.has(t.id)&&!(view==='album'&&userAlbum(t)))return;const k=key(t);if(!m.has(k))m.set(k,[]);m.get(k).push(i)});
     [...m.keys()].sort(byName).forEach(k=>{const is=m.get(k);rows.push({h:k,n:is.length,first:is[0]});is.forEach(i=>{rows.push({i});q.push(i)})});
   }else if(view==='style'){
     const seen=new Set(),styles=groups.filter(g=>g.kind==='style').sort((a,b)=>byName(a.name,b.name));
     const add=i=>{rows.push({i});if(!seen.has(i)){seen.add(i);q.push(i)}};
     styles.forEach(st=>{const is=st.ids.map(id=>tracks.findIndex(t=>t.id===id)).filter(i=>i>=0);rows.push({h:'♫ '+st.name,sid:st.id,n:is.length,first:is.length?is[0]:-1});is.forEach(add)});
-    const inSt=new Set(styles.flatMap(st=>st.ids)),m=new Map();
-    tracks.forEach((t,i)=>{if(inSt.has(t.id))return;const k=t.genre||'Sans style';if(!m.has(k))m.set(k,[]);m.get(k).push(i)});
+    const inSt=new Set(styles.flatMap(st=>st.ids)),m=new Map(),hid=hideStyled?filedIds():null;
+    tracks.forEach((t,i)=>{if(inSt.has(t.id)||(hid&&hid.has(t.id)))return;const k=t.genre||'Sans style';if(!m.has(k))m.set(k,[]);m.get(k).push(i)});
     [...m.keys()].sort(byName).forEach(k=>{const is=m.get(k);rows.push({h:k,n:is.length,first:is[0]});is.forEach(add)});
   }else{
     const g=curGroup();
-    (g?g.ids.map(id=>tracks.findIndex(t=>t.id===id)).filter(i=>i>=0):tracks.map((_,i)=>i)).forEach(i=>{rows.push({i});q.push(i)});
+    const hid=!g&&hideStyled?filedIds():null;
+    (g?g.ids.map(id=>tracks.findIndex(t=>t.id===id)).filter(i=>i>=0):tracks.map((_,i)=>i).filter(i=>!(hid&&hid.has(tracks[i].id)))).forEach(i=>{rows.push({i});q.push(i)});
   }
   return{rows,q};
 }
 function renderBar(){
   const chips=[['all','Tout'],['artist','Par artiste'],['album','Par album'],['style','Par style'],...groups.filter(g=>g.kind!=='style').map(g=>['g:'+g.id,gLabel(g)])];
   $('gbar').innerHTML=chips.map(([v,l])=>`<button class="chip" role="tab" type="button" data-v="${esc(v)}" aria-selected="${v===view}">${esc(l)}</button>`).join('')+'<button class="chip add" type="button" data-new="1">+ Groupe</button>';
-  const g=curGroup(),st=view==='style',ar=view==='artist';$('gact').hidden=!g&&!st&&!ar;$('gRen').hidden=$('gDel').hidden=!g;$('gStyle').hidden=!st;$('gHide').hidden=!ar;
-  if(ar){const sid=styledIds(),n=tracks.filter(t=>sid.has(t.id)).length;
-    $('gname').textContent=hideStyled?(n?n+(n>1?' titres rangés dans tes styles sont cachés':' titre rangé dans tes styles est caché'):'Les titres rangés dans un style seront cachés ici'):'Tous les titres sont affichés';
+  const g=curGroup(),st=view==='style',auto=['all','artist','album','style'].includes(view);
+  $('gact').hidden=!g&&!auto;$('gRen').hidden=$('gDel').hidden=!g;$('gStyle').hidden=!st;$('gHide').hidden=!auto;
+  if(auto){const fid=filedIds(),n=tracks.filter(t=>fid.has(t.id)).length;
+    $('gname').textContent=hideStyled?(n?n+(n>1?' titres rangés sont cachés':' titre rangé est caché'):'Les titres rangés seront cachés ici'):'Tous les titres sont affichés';
     $('gHide').textContent=hideStyled?'Afficher tout':'Cacher les rangés';$('gHide').setAttribute('aria-pressed',hideStyled)}
-  if(g)$('gname').textContent=(g.kind==='album'?'Album':'Groupe')+' « '+g.name+' »';else if(st)$('gname').textContent='Tes styles : Papa, Techno…';
+  if(g)$('gname').textContent=(g.kind==='album'?'Album':'Groupe')+' « '+g.name+' »';
   $('gDel').textContent='Supprimer';delete $('gDel').dataset.armed;
   $('clear').textContent=g?(g.kind==='album'?'Vider l\'album':'Vider le groupe'):'Vider';delete $('clear').dataset.armed;
 }
@@ -386,12 +389,12 @@ function render(){
   renderBar();
   const drag=view==='all'||!!g;
   if(!tracks.length){L.innerHTML='<li class="empty" style="cursor:default">Playlist vide — ajoute des MP3<br>ou des liens YouTube</li>'}
-  else if(!rows.length){L.innerHTML=`<li class="empty" style="cursor:default">${g&&g.kind==='album'?'Cet album est vide.':'Ce groupe est vide.'}<br>Va dans « Tout » et appuie sur ＋<br>à côté d'un morceau pour l'y ranger.</li>`}
+  else if(!rows.length){L.innerHTML=g?`<li class="empty" style="cursor:default">${g.kind==='album'?'Cet album est vide.':'Ce groupe est vide.'}<br>Va dans « Tout » et appuie sur ＋<br>à côté d'un morceau pour l'y ranger.</li>`:'<li class="empty" style="cursor:default">Tout est rangé, bravo !<br>Tes titres sont dans leurs groupes,<br>albums et styles.</li>'}
   else{let n=0;L.innerHTML=rows.map(r=>{
     if(r.h!==undefined)return`<li class="h" data-p="${r.first}"><span class="t">▶ ${esc(r.h)}</span><span class="d">${r.n}</span>${r.sid?`<button class="g" type="button" data-es="${esc(r.sid)}" aria-label="Renommer ou supprimer ce style">✎</button>`:''}</li>`;
     const i=r.i,t=tracks[i];n++;
     return`<li ${drag?'draggable="true"':''} data-i="${i}" class="${i===cur?'cur':''}"><span class="n">${n}.</span>${t.kind==='yt'?'<span class="k">YT</span>':''}<span class="t">${esc(t.name)}</span><span class="d">${fmt(t.dur)}</span><button class="g" data-g="${i}" aria-label="Ranger dans un groupe">＋</button><button class="x" data-x="${i}" aria-label="${g?'Retirer du groupe':'Supprimer'}">×</button></li>`}).join('')}
-  $('count').textContent=q.length+(q.length>1?' morceaux':' morceau')+(g||view!=='all'?' (sur '+tracks.length+')':'');
+  $('count').textContent=q.length+(q.length>1?' morceaux':' morceau')+(q.length<tracks.length?' (sur '+tracks.length+')':'');
   $('total').textContent=fmt(q.reduce((a,i)=>a+(isFinite(tracks[i].dur)?tracks[i].dur:0),0));
   if(!$('pick').hidden)renderPick();
 }
