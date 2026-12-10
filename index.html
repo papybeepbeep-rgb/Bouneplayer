@@ -393,7 +393,7 @@ function render(){
   else{let n=0;L.innerHTML=rows.map(r=>{
     if(r.h!==undefined)return`<li class="h" data-p="${r.first}"><span class="t">▶ ${esc(r.h)}</span><span class="d">${r.n}</span>${r.sid?`<button class="g" type="button" data-es="${esc(r.sid)}" aria-label="Renommer ou supprimer">✎</button>`:''}</li>`;
     const i=r.i,t=tracks[i];n++;
-    return`<li ${drag?'draggable="true"':''} data-i="${i}" class="${i===cur?'cur':''}"><span class="n">${n}.</span>${t.kind==='yt'?'<span class="k">YT</span>':''}<span class="t">${esc(t.name)}</span><span class="d">${fmt(t.dur)}</span><button class="g" data-g="${i}" aria-label="Ranger dans un groupe">＋</button><button class="x" data-x="${i}" aria-label="${g?'Retirer du groupe':'Supprimer'}">×</button></li>`}).join('')}
+    return`<li ${drag?'draggable="true"':''} data-i="${i}" class="${i===cur?'cur':''}"><span class="n">${n}.</span>${t.kind==='yt'?'<span class="k">YT</span>':''}<span class="t">${esc(t.name)}</span>${isFinite(t.dur)&&t.dur>0?`<span class="d">${fmt(t.dur)}</span>`:''}<button class="g" data-g="${i}" aria-label="Ranger dans un groupe">＋</button><button class="x" data-x="${i}" aria-label="${g?'Retirer du groupe':'Supprimer'}">×</button></li>`}).join('')}
   $('count').textContent=q.length+(q.length>1?' morceaux':' morceau')+(q.length<tracks.length?' (sur '+tracks.length+')':'');
   $('total').textContent=fmt(q.reduce((a,i)=>a+(isFinite(tracks[i].dur)?tracks[i].dur:0),0));
   if(!$('pick').hidden)renderPick();
