@@ -158,6 +158,8 @@ input[type=range]:focus-visible{outline:2px solid var(--org);outline-offset:2px}
 .ytf input:focus-visible{outline:2px solid var(--org)}
 .list li.h{color:var(--org);font-size:19px;min-height:36px;position:sticky;top:-4px;z-index:1;background:var(--lcd);border-bottom:1px solid var(--lcdl)}
 .list li.h .t{-webkit-line-clamp:1}
+.list li.h:not(.open){opacity:.75}
+.list li.h.open{opacity:1}
 .list li .g{flex:none;width:32px;height:32px;border:0;background:none;color:inherit;font:inherit;cursor:pointer;opacity:.6}
 .list li .g:hover{opacity:1;color:var(--org)}
 .pick{display:grid;gap:8px;padding:10px;border-top:1px solid #000}
@@ -340,7 +342,7 @@ async function restore(){
   render();load(last>=0?last:0,false);
 }
 // ---------- Groupes ----------
-let groups=[],view='all',queue=[],pickFor=null,gMode='new',hideStyled=true;
+let groups=[],view='all',queue=[],pickFor=null,gMode='new',hideStyled=true,openSec={};
 try{hideStyled=localStorage.getItem('boune-hide')!=='0'}catch(e){}
 // titres rangés quelque part (groupe, album ou style) : cachés des listes automatiques
 const filedIds=()=>new Set(groups.flatMap(g=>g.ids));
@@ -366,10 +368,17 @@ function viewModel(){
   const rows=[],q=[];
   if(view==='album'||view==='style'){
     // seulement TES albums / TES styles, avec les titres que tu y as rangés
-    const seen=new Set(),list=groups.filter(g=>g.kind===view).sort((a,b)=>byName(a.name,b.name));
-    list.forEach(st=>{const is=st.ids.map(id=>tracks.findIndex(t=>t.id===id)).filter(i=>i>=0);
-      rows.push({h:(view==='album'?'◎ ':'♫ ')+st.name,sid:st.id,n:is.length,first:is.length?is[0]:-1});
-      is.forEach(i=>{rows.push({i});if(!seen.has(i)){seen.add(i);q.push(i)}})});
+    // seul le style / l'album en cours de lecture est ouvert ; les autres sont « en veille » (juste leur nom)
+    const list=groups.filter(g=>g.kind===view).sort((a,b)=>byName(a.name,b.name)),ct=tracks[cur];
+    const playing=ct?list.find(st=>st.ids.includes(ct.id)):null;
+    let open=openSec[view];if(open===undefined)open=playing?playing.id:'';
+    if(open&&!list.some(st=>st.id===open))open='';
+    list.forEach(st=>{const is=st.ids.map(id=>tracks.findIndex(t=>t.id===id)).filter(i=>i>=0),op=st.id===open;
+      rows.push({h:(view==='album'?'◎ ':'♫ ')+st.name,sid:st.id,n:is.length,first:is.length?is[0]:-1,open:op});
+      if(op)is.forEach(i=>rows.push({i}));
+      // la lecture reste dans le style / l'album qui joue
+      if(st===playing)is.forEach(i=>q.push(i))});
+    if(!q.length&&open){const st=list.find(x=>x.id===open);st.ids.map(id=>tracks.findIndex(t=>t.id===id)).filter(i=>i>=0).forEach(i=>q.push(i))}
   }else{
     const g=curGroup();
     const hid=!g&&hideStyled?filedIds():null;
@@ -401,7 +410,7 @@ function render(){
   if(!tracks.length){L.innerHTML='<li class="empty" style="cursor:default">Playlist vide — ajoute des MP3<br>ou des liens YouTube</li>'}
   else if(!rows.length){L.innerHTML=g?`<li class="empty" style="cursor:default">Ce groupe est vide.<br>Va dans « Tout » et appuie sur ＋<br>à côté d'un morceau pour l'y ranger.</li>`:view==='album'?'<li class="empty" style="cursor:default">Aucun album pour l\'instant.<br>Appuie sur « + Album » pour en créer un.</li>':view==='style'?'<li class="empty" style="cursor:default">Aucun style pour l\'instant.<br>Appuie sur « + Style » pour en créer un.</li>':'<li class="empty" style="cursor:default">Tout est rangé, bravo !<br>Tes titres sont dans leurs<br>albums et styles.</li>'}
   else{let n=0;L.innerHTML=rows.map(r=>{
-    if(r.h!==undefined)return`<li class="h" data-p="${r.first}"><span class="t">▶ ${esc(r.h)}</span><span class="d">${r.n}</span>${r.sid?`<button class="g" type="button" data-es="${esc(r.sid)}" aria-label="Renommer ou supprimer">✎</button>`:''}</li>`;
+    if(r.h!==undefined)return`<li class="h${r.open?' open':''}" data-p="${r.first}"><span class="t">▶ ${esc(r.h)}</span><span class="d">${r.n}</span>${r.sid?`<button class="g" type="button" data-tog="${esc(r.sid)}" aria-expanded="${!!r.open}" aria-label="${r.open?'Replier':'Déplier'}">${r.open?'▾':'▸'}</button><button class="g" type="button" data-es="${esc(r.sid)}" aria-label="Renommer ou supprimer">✎</button>`:''}</li>`;
     const i=r.i,t=tracks[i];n++;
     return`<li ${drag?'draggable="true"':''} data-i="${i}" class="${i===cur?'cur':''}"><span class="n">${n}.</span>${t.kind==='yt'?'<span class="k">YT</span>':''}<span class="t">${esc(t.name)}</span>${isFinite(t.dur)&&t.dur>0?`<span class="d">${fmt(t.dur)}</span>`:''}<button class="g" data-g="${i}" aria-label="Ranger dans un groupe">＋</button><button class="x" data-x="${i}" aria-label="${g?'Retirer du groupe':'Supprimer'}">×</button></li>`}).join('')}
   $('count').textContent=q.length+(q.length>1?' morceaux':' morceau')+(q.length<tracks.length?' (sur '+tracks.length+')':'');
@@ -437,6 +446,7 @@ const E={
   pause:()=>{if(isYT()){yt&&yt.pauseVideo&&yt.pauseVideo()}else audio.pause()}
 };
 function load(i,go=true){
+  openSec={};
   if(i<0||i>=tracks.length)return;
   const t=tracks[i];
   audio.pause();if(yt&&yt.pauseVideo&&t.kind!=='yt')yt.pauseVideo();
@@ -534,7 +544,8 @@ L.addEventListener('click',e=>{
   const og=curGroup();
   if(x&&og){const id=tracks[+x.dataset.x].id;og.ids=og.ids.filter(v=>v!==id);saveGroups();render();return}
   const es=e.target.closest('[data-es]');if(es){openGForm('restyle',es.dataset.es);$('gForm').scrollIntoView({block:'nearest'});return}
-  const hd=e.target.closest('li.h');if(hd){if(+hd.dataset.p>=0)load(+hd.dataset.p,true);return}
+  const tg=e.target.closest('[data-tog]');if(tg){const id=tg.dataset.tog,ct=tracks[cur],now=openSec[view]!==undefined?openSec[view]:(ct&&(groups.find(g=>g.kind===view&&g.ids.includes(ct.id))||{}).id)||'';openSec[view]=now===id?'':id;render();return}
+  const hd=e.target.closest('li.h');if(hd){if(+hd.dataset.p>=0){openSec[view]=undefined;load(+hd.dataset.p,true)}return}
   if(x){const i=+x.dataset.x,t=tracks[i];groups.forEach(g=>g.ids=g.ids.filter(v=>v!==t.id));saveGroups();if(customNames[t.id]){delete customNames[t.id];saveNames()}
     if(i===cur)stop();
     if(t.url)URL.revokeObjectURL(t.url);DB.del(t.id);tracks.splice(i,1);
