@@ -173,16 +173,16 @@ input[type=range]:focus-visible{outline:2px solid var(--org);outline-offset:2px}
 <div class="gbar" id="gbar" role="tablist" aria-label="Groupes"></div>
 <div class="gact" id="gact" hidden><span id="gname"></span><span class="sp"></span><button class="btn sm" id="gAlbum" type="button" hidden>+ Album</button><button class="btn sm" id="gStyle" type="button" hidden>+ Style</button><button class="btn sm" id="gHide" type="button" aria-pressed="true" hidden>Afficher tout</button><button class="btn sm" id="gRen" type="button">Renommer</button><button class="btn sm warn" id="gDel" type="button">Supprimer</button></div>
 <form class="ytf" id="gForm" hidden>
-<div class="pg" id="gKind" role="group" aria-label="Type"><button type="button" class="chip" data-k="group" aria-pressed="true">Groupe</button><button type="button" class="chip" data-k="album" aria-pressed="false">◎ Album</button><button type="button" class="chip" data-k="style" aria-pressed="false">♫ Style</button></div>
+<div class="pg" id="gKind" role="group" aria-label="Type"><button type="button" class="chip" data-k="album" aria-pressed="false">◎ Album</button><button type="button" class="chip" data-k="style" aria-pressed="true">♫ Style</button></div>
 <label for="gIn" id="gLab">Nom du nouveau groupe</label>
-<input id="gIn" maxlength="40" autocomplete="off" placeholder="Ex. : Années 80, Pour la route…">
+<input id="gIn" maxlength="40" autocomplete="off" placeholder="Ex. : Papa, Techno, Années 80…">
 <div class="row"><button class="btn" type="submit">OK</button><button class="btn" type="button" id="gCancel">Annuler</button><span class="sp"></span><button class="btn warn" type="button" id="gFormDel" hidden>Supprimer ce style</button></div>
 </form>
 <ul class="list" id="list"></ul>
 <div class="pick" id="pick" hidden>
 <div class="pt" id="pickT"></div>
 <div class="pg" id="pickG"></div>
-<div class="row"><button class="btn" id="pickNew" type="button">+ Groupe ou album</button><span class="sp"></span><button class="btn" id="pickOk" type="button">Fermer</button></div>
+<div class="row"><button class="btn" id="pickNew" type="button">+ Album ou style</button><span class="sp"></span><button class="btn" id="pickOk" type="button">Fermer</button></div>
 </div>
 <div class="tools">
 <button class="btn" id="add">+ Fichiers</button>
@@ -201,7 +201,7 @@ input[type=range]:focus-visible{outline:2px solid var(--org);outline-offset:2px}
 <input type="file" id="fi" accept="audio/*,.mp3,.ogg,.wav,.flac,.m4a" multiple hidden>
 <input type="file" id="fd" webkitdirectory multiple hidden>
 </section>
-<p class="note">Ajoute tes MP3 ou des liens YouTube. Le bouton ＋ d'un morceau le range dans tes groupes, albums ou styles ; « Par album » et « Par style » montrent tes albums et tes styles. Raccourcis : espace, ← →. Tes morceaux restent sur ton appareil et la playlist est gardée pour la prochaine fois.</p>
+<p class="note">Ajoute tes MP3 ou des liens YouTube. Le bouton ＋ d'un morceau le range dans tes albums ou styles ; « Par album » et « Par style » montrent tes albums et tes styles. Raccourcis : espace, ← →. Tes morceaux restent sur ton appareil et la playlist est gardée pour la prochaine fois.</p>
 </div>
 
 <script>
@@ -336,6 +336,10 @@ try{hideStyled=localStorage.getItem('boune-hide')!=='0'}catch(e){}
 const filedIds=()=>new Set(groups.flatMap(g=>g.ids));
 try{groups=JSON.parse(localStorage.getItem('boune-groups')||'[]').filter(g=>g&&g.id&&Array.isArray(g.ids))}catch(e){groups=[]}
 try{view=localStorage.getItem('boune-view')||'all'}catch(e){}
+// plus de « groupes » : les anciens deviennent des styles (fusion si le nom existe déjà)
+(()=>{let ch=false;groups.slice().forEach(g=>{if(g.kind)return;ch=true;const same=groups.find(x=>x.kind==='style'&&x.name.toLowerCase()===g.name.toLowerCase());
+  if(same){g.ids.forEach(id=>{if(!same.ids.includes(id))same.ids.push(id)});groups=groups.filter(x=>x!==g)}else g.kind='style'});
+  if(ch)try{localStorage.setItem('boune-groups',JSON.stringify(groups))}catch(e){}})();
 const saveGroups=()=>{try{localStorage.setItem('boune-groups',JSON.stringify(groups));localStorage.setItem('boune-view',view)}catch(e){}};
 const grp=id=>groups.find(g=>g.id===id);
 const curGroup=()=>view.startsWith('g:')?grp(view.slice(2)):null;
@@ -365,7 +369,7 @@ function viewModel(){
 }
 function renderBar(){
   const chips=[['all','Tout'],['album','Par album'],['style','Par style'],...groups.filter(g=>!g.kind).map(g=>['g:'+g.id,gLabel(g)])];
-  $('gbar').innerHTML=chips.map(([v,l])=>`<button class="chip" role="tab" type="button" data-v="${esc(v)}" aria-selected="${v===view}">${esc(l)}</button>`).join('')+'<button class="chip add" type="button" data-new="1">+ Groupe</button>';
+  $('gbar').innerHTML=chips.map(([v,l])=>`<button class="chip" role="tab" type="button" data-v="${esc(v)}" aria-selected="${v===view}">${esc(l)}</button>`).join('');
   const g=curGroup(),st=view==='style',al=view==='album',auto=view==='all';
   $('gact').hidden=!g&&!auto&&!st&&!al;$('gRen').hidden=$('gDel').hidden=!g;$('gStyle').hidden=!st;$('gAlbum').hidden=!al;$('gHide').hidden=!auto;
   if(st||al){const n=groups.filter(x=>x.kind===view).length;$('gname').textContent=n?(al?'Tes albums':'Tes styles')+' ('+n+')':(al?'Crée ton premier album':'Crée ton premier style')}
@@ -385,7 +389,7 @@ function render(){
   renderBar();
   const drag=view==='all'||!!g;
   if(!tracks.length){L.innerHTML='<li class="empty" style="cursor:default">Playlist vide — ajoute des MP3<br>ou des liens YouTube</li>'}
-  else if(!rows.length){L.innerHTML=g?`<li class="empty" style="cursor:default">Ce groupe est vide.<br>Va dans « Tout » et appuie sur ＋<br>à côté d'un morceau pour l'y ranger.</li>`:view==='album'?'<li class="empty" style="cursor:default">Aucun album pour l\'instant.<br>Appuie sur « + Album » pour en créer un.</li>':view==='style'?'<li class="empty" style="cursor:default">Aucun style pour l\'instant.<br>Appuie sur « + Style » pour en créer un.</li>':'<li class="empty" style="cursor:default">Tout est rangé, bravo !<br>Tes titres sont dans leurs groupes,<br>albums et styles.</li>'}
+  else if(!rows.length){L.innerHTML=g?`<li class="empty" style="cursor:default">Ce groupe est vide.<br>Va dans « Tout » et appuie sur ＋<br>à côté d'un morceau pour l'y ranger.</li>`:view==='album'?'<li class="empty" style="cursor:default">Aucun album pour l\'instant.<br>Appuie sur « + Album » pour en créer un.</li>':view==='style'?'<li class="empty" style="cursor:default">Aucun style pour l\'instant.<br>Appuie sur « + Style » pour en créer un.</li>':'<li class="empty" style="cursor:default">Tout est rangé, bravo !<br>Tes titres sont dans leurs<br>albums et styles.</li>'}
   else{let n=0;L.innerHTML=rows.map(r=>{
     if(r.h!==undefined)return`<li class="h" data-p="${r.first}"><span class="t">▶ ${esc(r.h)}</span><span class="d">${r.n}</span>${r.sid?`<button class="g" type="button" data-es="${esc(r.sid)}" aria-label="Renommer ou supprimer">✎</button>`:''}</li>`;
     const i=r.i,t=tracks[i];n++;
@@ -401,14 +405,14 @@ function setKind(k){gKindSel=k;$('gKind').querySelectorAll('[data-k]').forEach(b
   if(gMode!=='rename'&&gMode!=='restyle')$('gLab').textContent=k==='album'?'Nom du nouvel album':k==='style'?'Nom du nouveau style':'Nom du nouveau groupe'}
 function openGForm(mode,sid){gMode=mode;const g=mode==='restyle'?grp(sid):curGroup();editSid=sid||null;const isAl=g&&g.kind==='album';
   $('gFormDel').hidden=mode!=='restyle';$('gFormDel').textContent=isAl?'Supprimer cet album':'Supprimer ce style';delete $('gFormDel').dataset.armed;
-  $('gKind').hidden=mode==='rename'||mode==='restyle'||mode==='style'||mode==='album';setKind(mode==='style'||mode==='album'?mode:'group');
+  $('gKind').hidden=mode==='rename'||mode==='restyle'||mode==='style'||mode==='album';setKind(mode==='album'?'album':'style');
   if(mode==='restyle'){$('gLab').textContent=isAl?'Nouveau nom de l\'album':'Nouveau nom du style';$('gIn').value=g?g.name:'';$('gForm').hidden=false;$('gIn').focus();return}
-  $('gLab').textContent=mode==='rename'?'Nouveau nom du groupe':mode==='style'?'Nom du nouveau style':mode==='album'?'Nom du nouvel album':'Nom du nouveau groupe';
+  $('gLab').textContent=mode==='rename'?'Nouveau nom du groupe':mode==='style'?'Nom du nouveau style':mode==='album'?'Nom du nouvel album':'Nom du nouveau style';
   $('gIn').value=mode==='rename'&&g?g.name:'';$('gForm').hidden=false;$('gIn').focus()}
 function renderPick(){
   const t=tracks.find(x=>x.id===pickFor);if(!t){$('pick').hidden=true;return}
   $('pickT').textContent='Ranger « '+t.name+' » dans :';
-  $('pickG').innerHTML=groups.length?groups.map(g=>`<button class="chip" type="button" data-pg="${esc(g.id)}" aria-pressed="${g.ids.includes(pickFor)}">${g.ids.includes(pickFor)?'✓ ':''}${esc(gLabel(g))}</button>`).join(''):'<span class="pt">Aucun groupe pour l\'instant : crée-en un.</span>';
+  $('pickG').innerHTML=groups.length?groups.map(g=>`<button class="chip" type="button" data-pg="${esc(g.id)}" aria-pressed="${g.ids.includes(pickFor)}">${g.ids.includes(pickFor)?'✓ ':''}${esc(gLabel(g))}</button>`).join(''):'<span class="pt">Aucun album ni style pour l\'instant : crée-en un.</span>';
 }
 function showTitle(){const t=tracks[cur];if(t)$('title').textContent=`${cur+1}. ${t.name} (${fmt(t.dur)}) *** `}
 
