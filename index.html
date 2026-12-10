@@ -201,7 +201,7 @@ input[type=range]:focus-visible{outline:2px solid var(--org);outline-offset:2px}
 <input type="file" id="fi" accept="audio/*,.mp3,.ogg,.wav,.flac,.m4a" multiple hidden>
 <input type="file" id="fd" webkitdirectory multiple hidden>
 </section>
-<p class="note">Ajoute tes MP3 ou des liens YouTube. Le bouton ＋ d'un morceau le range dans tes groupes, albums ou styles ; « Par artiste », « Par album » et « Par style » les classent tout seuls. Raccourcis : espace, ← →. Tes morceaux restent sur ton appareil et la playlist est gardée pour la prochaine fois.</p>
+<p class="note">Ajoute tes MP3 ou des liens YouTube. Le bouton ＋ d'un morceau le range dans tes groupes, albums ou styles ; « Par album » et « Par style » les classent tout seuls. Raccourcis : espace, ← →. Tes morceaux restent sur ton appareil et la playlist est gardée pour la prochaine fois.</p>
 </div>
 
 <script>
@@ -369,9 +369,9 @@ function viewModel(){
   return{rows,q};
 }
 function renderBar(){
-  const chips=[['all','Tout'],['artist','Par artiste'],['album','Par album'],['style','Par style'],...groups.filter(g=>g.kind!=='style').map(g=>['g:'+g.id,gLabel(g)])];
+  const chips=[['all','Tout'],['album','Par album'],['style','Par style'],...groups.filter(g=>g.kind!=='style').map(g=>['g:'+g.id,gLabel(g)])];
   $('gbar').innerHTML=chips.map(([v,l])=>`<button class="chip" role="tab" type="button" data-v="${esc(v)}" aria-selected="${v===view}">${esc(l)}</button>`).join('')+'<button class="chip add" type="button" data-new="1">+ Groupe</button>';
-  const g=curGroup(),st=view==='style',auto=['all','artist','album','style'].includes(view);
+  const g=curGroup(),st=view==='style',auto=['all','album','style'].includes(view);
   $('gact').hidden=!g&&!auto;$('gRen').hidden=$('gDel').hidden=!g;$('gStyle').hidden=!st;$('gHide').hidden=!auto;
   if(auto){const fid=filedIds(),n=tracks.filter(t=>fid.has(t.id)).length;
     $('gname').textContent=hideStyled?(n?n+(n>1?' titres rangés sont cachés':' titre rangé est caché'):'Les titres rangés seront cachés ici'):'Tous les titres sont affichés';
@@ -383,7 +383,7 @@ function renderBar(){
 function render(){
   try{localStorage.setItem('boune-order',JSON.stringify(tracks.map(t=>t.id)))}catch(e){}
   if(view.startsWith('g:')&&!curGroup())view='all';
-  if(!['all','artist','album','style'].includes(view)&&!view.startsWith('g:'))view='all';
+  if(!['all','album','style'].includes(view)&&!view.startsWith('g:'))view='all';
   if(view.startsWith('g:')&&curGroup()&&curGroup().kind==='style')view='style';
   const L=$('list'),g=curGroup(),{rows,q}=viewModel();queue=q;
   renderBar();
