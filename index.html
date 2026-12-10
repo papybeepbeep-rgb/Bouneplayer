@@ -163,13 +163,15 @@ input[type=range]:focus-visible{outline:2px solid var(--org);outline-offset:2px}
 .pick{display:grid;gap:8px;padding:10px;border-top:1px solid #000}
 .pick[hidden]{display:none}
 .pick .pt{font-size:13px;color:var(--mut)}
-.pick .pg{display:flex;flex-wrap:wrap;gap:6px}
+.pick .pg,#gKind{display:flex;flex-wrap:wrap;gap:6px}
+#gKind[hidden]{display:none}
 </style>
 <section class="win pl" aria-label="Playlist">
 <div class="bar"><b>PLAYLIST</b><span class="line"></span></div>
 <div class="gbar" id="gbar" role="tablist" aria-label="Groupes"></div>
 <div class="gact" id="gact" hidden><span id="gname"></span><span class="sp"></span><button class="btn sm" id="gRen" type="button">Renommer</button><button class="btn sm warn" id="gDel" type="button">Supprimer</button></div>
 <form class="ytf" id="gForm" hidden>
+<div class="pg" id="gKind" role="group" aria-label="Type"><button type="button" class="chip" data-k="group" aria-pressed="true">Groupe</button><button type="button" class="chip" data-k="album" aria-pressed="false">◎ Album</button></div>
 <label for="gIn" id="gLab">Nom du nouveau groupe</label>
 <input id="gIn" maxlength="40" autocomplete="off" placeholder="Ex. : Années 80, Pour la route…">
 <div class="row"><button class="btn" type="submit">OK</button><button class="btn" type="button" id="gCancel">Annuler</button></div>
@@ -178,7 +180,7 @@ input[type=range]:focus-visible{outline:2px solid var(--org);outline-offset:2px}
 <div class="pick" id="pick" hidden>
 <div class="pt" id="pickT"></div>
 <div class="pg" id="pickG"></div>
-<div class="row"><button class="btn" id="pickNew" type="button">+ Nouveau groupe</button><span class="sp"></span><button class="btn" id="pickOk" type="button">Fermer</button></div>
+<div class="row"><button class="btn" id="pickNew" type="button">+ Groupe ou album</button><span class="sp"></span><button class="btn" id="pickOk" type="button">Fermer</button></div>
 </div>
 <div class="tools">
 <button class="btn" id="add">+ Fichiers</button>
@@ -330,9 +332,14 @@ try{view=localStorage.getItem('boune-view')||'all'}catch(e){}
 const saveGroups=()=>{try{localStorage.setItem('boune-groups',JSON.stringify(groups));localStorage.setItem('boune-view',view)}catch(e){}};
 const grp=id=>groups.find(g=>g.id===id);
 const curGroup=()=>view.startsWith('g:')?grp(view.slice(2)):null;
+// un morceau n'appartient qu'à un seul album
+function putIn(g,id){if(g.kind==='album')groups.forEach(x=>{if(x!==g&&x.kind==='album')x.ids=x.ids.filter(v=>v!==id)});if(!g.ids.includes(id))g.ids.push(id)}
 function addToOpenGroup(id){const g=curGroup();if(g&&!g.ids.includes(id)){g.ids.push(id);saveGroups()}}
 const artistKey=t=>{if(t.artist)return t.artist;const p=String(t.name).split(' – ');return p.length>1&&p[0].trim()?p[0].trim():'Artiste inconnu'};
-const albumKey=t=>t.album||(t.kind==='yt'?'Liens YouTube':'Sans album');
+const userAlbum=t=>groups.find(g=>g.kind==='album'&&g.ids.includes(t.id));
+const albumKey=t=>{const a=userAlbum(t);return a?a.name:(t.album||(t.kind==='yt'?'Liens YouTube':'Sans album'))};
+const gLabel=g=>(g.kind==='album'?'◎ ':'')+g.name;
+const gWord=g=>g&&g.kind==='album'?'album':'groupe';
 const byName=(a,b)=>a.localeCompare(b,'fr',{numeric:true,sensitivity:'base'});
 function viewModel(){
   const rows=[],q=[];
@@ -347,11 +354,11 @@ function viewModel(){
   return{rows,q};
 }
 function renderBar(){
-  const chips=[['all','Tout'],['artist','Par artiste'],['album','Par album'],...groups.map(g=>['g:'+g.id,g.name])];
+  const chips=[['all','Tout'],['artist','Par artiste'],['album','Par album'],...groups.map(g=>['g:'+g.id,gLabel(g)])];
   $('gbar').innerHTML=chips.map(([v,l])=>`<button class="chip" role="tab" type="button" data-v="${esc(v)}" aria-selected="${v===view}">${esc(l)}</button>`).join('')+'<button class="chip add" type="button" data-new="1">+ Groupe</button>';
-  const g=curGroup();$('gact').hidden=!g;if(g)$('gname').textContent='Groupe « '+g.name+' »';
+  const g=curGroup();$('gact').hidden=!g;if(g)$('gname').textContent=(g.kind==='album'?'Album':'Groupe')+' « '+g.name+' »';
   $('gDel').textContent='Supprimer';delete $('gDel').dataset.armed;
-  $('clear').textContent=g?'Vider le groupe':'Vider';delete $('clear').dataset.armed;
+  $('clear').textContent=g?(g.kind==='album'?'Vider l\'album':'Vider le groupe'):'Vider';delete $('clear').dataset.armed;
 }
 function render(){
   try{localStorage.setItem('boune-order',JSON.stringify(tracks.map(t=>t.id)))}catch(e){}
@@ -361,7 +368,7 @@ function render(){
   renderBar();
   const drag=view==='all'||!!g;
   if(!tracks.length){L.innerHTML='<li class="empty" style="cursor:default">Playlist vide — ajoute des MP3<br>ou des liens YouTube</li>'}
-  else if(!rows.length){L.innerHTML='<li class="empty" style="cursor:default">Ce groupe est vide.<br>Appuie sur ＋ à côté d\'un morceau<br>pour l\'y ranger.</li>'}
+  else if(!rows.length){L.innerHTML=`<li class="empty" style="cursor:default">${g&&g.kind==='album'?'Cet album est vide.':'Ce groupe est vide.'}<br>Va dans « Tout » et appuie sur ＋<br>à côté d'un morceau pour l'y ranger.</li>`}
   else{let n=0;L.innerHTML=rows.map(r=>{
     if(r.h!==undefined)return`<li class="h" data-p="${r.first}"><span class="t">▶ ${esc(r.h)}</span><span class="d">${r.n}</span></li>`;
     const i=r.i,t=tracks[i];n++;
@@ -371,13 +378,17 @@ function render(){
   if(!$('pick').hidden)renderPick();
 }
 function setView(v){view=v;saveGroups();render();const c=$('gbar').querySelector('[aria-selected=true]');c&&c.scrollIntoView({inline:'nearest',block:'nearest'})}
+let gKindSel='group';
+function setKind(k){gKindSel=k;$('gKind').querySelectorAll('[data-k]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===k));
+  if(gMode!=='rename')$('gLab').textContent=k==='album'?'Nom du nouvel album':'Nom du nouveau groupe'}
 function openGForm(mode){gMode=mode;const g=curGroup();
-  $('gLab').textContent=mode==='rename'?'Nouveau nom du groupe':'Nom du nouveau groupe';
+  $('gKind').hidden=mode==='rename';setKind('group');
+  $('gLab').textContent=mode==='rename'?'Nouveau nom '+(gWord(g)==='album'?'de l\'album':'du groupe'):'Nom du nouveau groupe';
   $('gIn').value=mode==='rename'&&g?g.name:'';$('gForm').hidden=false;$('gIn').focus()}
 function renderPick(){
   const t=tracks.find(x=>x.id===pickFor);if(!t){$('pick').hidden=true;return}
   $('pickT').textContent='Ranger « '+t.name+' » dans :';
-  $('pickG').innerHTML=groups.length?groups.map(g=>`<button class="chip" type="button" data-pg="${esc(g.id)}" aria-pressed="${g.ids.includes(pickFor)}">${g.ids.includes(pickFor)?'✓ ':''}${esc(g.name)}</button>`).join(''):'<span class="pt">Aucun groupe pour l\'instant : crée-en un.</span>';
+  $('pickG').innerHTML=groups.length?groups.map(g=>`<button class="chip" type="button" data-pg="${esc(g.id)}" aria-pressed="${g.ids.includes(pickFor)}">${g.ids.includes(pickFor)?'✓ ':''}${esc(gLabel(g))}</button>`).join(''):'<span class="pt">Aucun groupe pour l\'instant : crée-en un.</span>';
 }
 function showTitle(){const t=tracks[cur];if(t)$('title').textContent=`${cur+1}. ${t.name} (${fmt(t.dur)}) *** `}
 
@@ -477,7 +488,7 @@ $('sort').onclick=()=>{const g=curGroup();
 function clearAll(){stop();if(yt&&yt.stopVideo)yt.stopVideo();DB.clear();groups.forEach(g=>g.ids=[]);saveGroups();tracks.forEach(t=>t.url&&URL.revokeObjectURL(t.url));tracks=[];cur=-1;audio.removeAttribute('src');$('vidWin').hidden=true;$('title').textContent='*** Ajoute des MP3 ou des liens YouTube ***';$('kbps').textContent='---';$('khz').textContent='--';render();upd()}
 // « Vider » demande une confirmation ; dans un groupe, il ne vide que le groupe
 $('clear').onclick=e=>{const b=e.currentTarget;if(!tracks.length)return;
-  if(!b.dataset.armed){b.dataset.armed='1';b.textContent='Confirmer ?';setTimeout(()=>{if(b.dataset.armed){delete b.dataset.armed;b.textContent=curGroup()?'Vider le groupe':'Vider'}},4000);return}
+  if(!b.dataset.armed){b.dataset.armed='1';b.textContent='Confirmer ?';setTimeout(()=>{if(b.dataset.armed){delete b.dataset.armed;b.textContent=curGroup()?(gWord(curGroup())==='album'?'Vider l\'album':'Vider le groupe'):'Vider'}},4000);return}
   const g=curGroup();if(g){g.ids=[];saveGroups();render()}else clearAll()};
 const L=$('list');
 L.addEventListener('click',e=>{
@@ -514,13 +525,14 @@ $('gDel').onclick=e=>{const b=e.currentTarget,g=curGroup();if(!g)return;
   if(!b.dataset.armed){b.dataset.armed='1';b.textContent='Confirmer ?';return}
   groups=groups.filter(x=>x!==g);view='all';saveGroups();render()};
 $('gCancel').onclick=()=>{$('gForm').hidden=true};
-$('gForm').addEventListener('submit',e=>{e.preventDefault();const name=$('gIn').value.trim().slice(0,40);if(!name)return;
+$('gKind').addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(b)setKind(b.dataset.k)});
+$('gForm').addEventListener('submit',e=>{e.preventDefault();const name=$('gIn').value.trim().slice(0,40);if(!name){$('gIn').focus();return}
   if(gMode==='rename'){const g=curGroup();if(g)g.name=name}
-  else{const g={id:Date.now().toString(36)+Math.random().toString(36).slice(2,5),name,ids:[]};groups.push(g);
-    if(gMode==='pick'&&pickFor!=null)g.ids.push(pickFor);else view='g:'+g.id}
+  else{const g={id:Date.now().toString(36)+Math.random().toString(36).slice(2,5),name,ids:[]};if(gKindSel==='album')g.kind='album';groups.push(g);
+    if(gMode==='pick'&&pickFor!=null)putIn(g,pickFor);else view='g:'+g.id}
   saveGroups();$('gForm').hidden=true;render()});
 $('pickG').addEventListener('click',e=>{const c=e.target.closest('[data-pg]');if(!c)return;const g=grp(c.dataset.pg);if(!g)return;
-  g.ids=g.ids.includes(pickFor)?g.ids.filter(v=>v!==pickFor):[...g.ids,pickFor];saveGroups();render()});
+  if(g.ids.includes(pickFor))g.ids=g.ids.filter(v=>v!==pickFor);else putIn(g,pickFor);saveGroups();render()});
 $('pickNew').onclick=()=>openGForm('pick');
 $('pickOk').onclick=()=>{$('pick').hidden=true};
 document.addEventListener('keydown',e=>{
