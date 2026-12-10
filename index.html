@@ -163,6 +163,10 @@ input[type=range]:focus-visible{outline:2px solid var(--org);outline-offset:2px}
 .pick{display:grid;gap:8px;padding:10px;border-top:1px solid #000}
 .pick[hidden]{display:none}
 .pick .pt{font-size:13px;color:var(--mut)}
+.ren{display:grid;gap:6px;padding-bottom:8px;border-bottom:1px solid #0006}
+.ren .row{display:flex;gap:6px}
+.ren input{flex:1;min-width:0;font:18px/1.3 VT323,monospace;background:var(--lcd);color:var(--grn);border:2px solid #000;border-radius:3px;padding:8px}
+.ren input:focus-visible{outline:2px solid var(--org)}
 .pick .pg,#gKind{display:flex;flex-wrap:wrap;gap:6px}
 #gKind[hidden]{display:none}
 .btn[hidden],.chip[hidden]{display:none}
@@ -180,6 +184,7 @@ input[type=range]:focus-visible{outline:2px solid var(--org);outline-offset:2px}
 </form>
 <ul class="list" id="list"></ul>
 <div class="pick" id="pick" hidden>
+<form class="ren" id="renForm"><label for="renIn" class="pt">Renommer ce titre</label><div class="row"><input id="renIn" maxlength="120" autocomplete="off"><button class="btn" type="submit">OK</button></div><span id="renMsg" class="pt" role="status"></span></form>
 <div class="pt" id="pickT"></div>
 <div class="pg" id="pickG"></div>
 <div class="row"><span class="sp"></span><button class="btn" id="pickOk" type="button">Fermer</button></div>
@@ -248,12 +253,17 @@ function loadYT(){
 const ytIds=txt=>{const out=[];const re=/(?:youtu\.be\/|[?&]v=|\/shorts\/|\/embed\/|\/live\/)([A-Za-z0-9_-]{11})/g;let m;while(m=re.exec(txt))out.push(m[1]);
   txt.split(/\s+/).forEach(w=>{if(/^[A-Za-z0-9_-]{11}$/.test(w)&&!out.includes(w))out.push(w)});return[...new Set(out)]};
 const saveYT=t=>DB.put({id:t.id,name:t.name,kind:'yt',vid:t.vid,named:!!t.named});
-function pushYT(id,name,vid,named){const t={id,name,kind:'yt',vid,dur:NaN,size:0,named:!!named};tracks.push(t);return t}
+// noms choisis par l'utilisateur : ils passent avant ceux de YouTube ou du MP3
+let customNames={};try{customNames=JSON.parse(localStorage.getItem('boune-names')||'{}')||{}}catch(e){customNames={}}
+const saveNames=()=>{try{localStorage.setItem('boune-names',JSON.stringify(customNames))}catch(e){}};
+function applyCustom(t){const c=customNames[t.id];if(c){t.name=c;t.named=true}}
+function pushYT(id,name,vid,named){const t={id,name,kind:'yt',vid,dur:NaN,size:0,named:!!named};applyCustom(t);tracks.push(t);return t}
 // « Artiste – Chanson » : on retire les mentions (Official Video), (Lyrics), « - Topic »…
 const tidy=s=>String(s||'').replace(/\s*[\(\[][^\)\]]*(official|officiel|video|vidéo|clip|lyric|parole|audio|visuali[sz]er|hd|4k|remaster)[^\)\]]*[\)\]]/gi,'').replace(/\s*[|｜].*$/,'').replace(/\s+/g,' ').trim();
 const artistOf=a=>String(a||'').replace(/\s*-\s*Topic$/i,'').replace(/\s*VEVO$/i,'').replace(/\s*(official|officiel)$/i,'').trim();
 function niceName(title,author){const t=tidy(title)||String(title||'');if(/\s[-–—]\s/.test(t))return t.replace(/\s[-–—]\s/,' – ');const a=artistOf(author);return a?a+' – '+t:t}
 function fetchTitle(t){
+  if(customNames[t.id])return;
   const u=encodeURIComponent('https://www.youtube.com/watch?v='+t.vid);
   fetch('https://www.youtube.com/oembed?format=json&url='+u).then(r=>r.ok?r.json():Promise.reject())
   .catch(()=>fetch('https://noembed.com/embed?url='+u).then(r=>r.json()))
@@ -304,10 +314,10 @@ async function readTags(blob){
 }
 function pushTrack(id,name,blob){
   const t={id,name,kind:'file',url:URL.createObjectURL(blob),dur:NaN,size:blob.size};
-  tracks.push(t);
+  applyCustom(t);tracks.push(t);
   const p=new Audio();p.preload='metadata';p.src=t.url;
   p.onloadedmetadata=()=>{t.dur=p.duration;render();p.removeAttribute('src')};
-  readTags(blob).then(g=>{t.artist=g.artist||'';t.album=g.album||'';t.genre=g.genre||'';if(!g.title){if(g.album)render();return}const n=g.artist?g.artist+' – '+g.title:g.title;if(n!==t.name||g.album){t.name=n;render();if(tracks[cur]===t)showTitle()}});
+  readTags(blob).then(g=>{t.artist=g.artist||'';t.album=g.album||'';t.genre=g.genre||'';if(customNames[t.id])return;if(!g.title){if(g.album)render();return}const n=g.artist?g.artist+' – '+g.title:g.title;if(n!==t.name||g.album){t.name=n;render();if(tracks[cur]===t)showTitle()}});
 }
 function addFiles(files){
   const ok=[...files].filter(f=>f.type.startsWith('audio/')||/\.(mp3|ogg|wav|flac|m4a|aac|opus)$/i.test(f.name));
@@ -511,7 +521,7 @@ ytForm.addEventListener('submit',e=>{e.preventDefault();const n=addYT($('ytIn').
 $('sort').onclick=()=>{const g=curGroup();
   if(g){const nm=id=>(tracks.find(t=>t.id===id)||{name:''}).name;g.ids.sort((a,b)=>byName(nm(a),nm(b)));saveGroups();render();return}
   const c=tracks[cur];tracks.sort((a,b)=>byName(a.name,b.name));cur=c?tracks.indexOf(c):-1;render()};
-function clearAll(){stop();if(yt&&yt.stopVideo)yt.stopVideo();DB.clear();groups.forEach(g=>g.ids=[]);saveGroups();tracks.forEach(t=>t.url&&URL.revokeObjectURL(t.url));tracks=[];cur=-1;audio.removeAttribute('src');$('vidWin').hidden=true;$('title').textContent='*** Ajoute des MP3 ou des liens YouTube ***';$('kbps').textContent='---';$('khz').textContent='--';render();upd()}
+function clearAll(){stop();if(yt&&yt.stopVideo)yt.stopVideo();DB.clear();customNames={};saveNames();groups.forEach(g=>g.ids=[]);saveGroups();tracks.forEach(t=>t.url&&URL.revokeObjectURL(t.url));tracks=[];cur=-1;audio.removeAttribute('src');$('vidWin').hidden=true;$('title').textContent='*** Ajoute des MP3 ou des liens YouTube ***';$('kbps').textContent='---';$('khz').textContent='--';render();upd()}
 // « Vider » demande une confirmation ; dans un groupe, il ne vide que le groupe
 $('clear').onclick=e=>{const b=e.currentTarget;if(!tracks.length)return;
   if(!b.dataset.armed){b.dataset.armed='1';b.textContent='Confirmer ?';setTimeout(()=>{if(b.dataset.armed){delete b.dataset.armed;b.textContent=curGroup()?(gWord(curGroup())==='album'?'Vider l\'album':'Vider le groupe'):'Vider'}},4000);return}
@@ -519,13 +529,13 @@ $('clear').onclick=e=>{const b=e.currentTarget;if(!tracks.length)return;
 const L=$('list');
 L.addEventListener('click',e=>{
   const gb=e.target.closest('[data-g]');
-  if(gb){pickFor=tracks[+gb.dataset.g].id;renderPick();$('pick').hidden=false;$('pick').scrollIntoView({block:'nearest'});return}
+  if(gb){pickFor=tracks[+gb.dataset.g].id;$('renIn').value=tracks[+gb.dataset.g].name;$('renMsg').textContent='';renderPick();$('pick').hidden=false;$('pick').scrollIntoView({block:'nearest'});return}
   const x=e.target.closest('[data-x]');
   const og=curGroup();
   if(x&&og){const id=tracks[+x.dataset.x].id;og.ids=og.ids.filter(v=>v!==id);saveGroups();render();return}
   const es=e.target.closest('[data-es]');if(es){openGForm('restyle',es.dataset.es);$('gForm').scrollIntoView({block:'nearest'});return}
   const hd=e.target.closest('li.h');if(hd){if(+hd.dataset.p>=0)load(+hd.dataset.p,true);return}
-  if(x){const i=+x.dataset.x,t=tracks[i];groups.forEach(g=>g.ids=g.ids.filter(v=>v!==t.id));saveGroups();
+  if(x){const i=+x.dataset.x,t=tracks[i];groups.forEach(g=>g.ids=g.ids.filter(v=>v!==t.id));saveGroups();if(customNames[t.id]){delete customNames[t.id];saveNames()}
     if(i===cur)stop();
     if(t.url)URL.revokeObjectURL(t.url);DB.del(t.id);tracks.splice(i,1);
     if(i===cur){cur=-1;if(tracks.length)load(Math.min(i,tracks.length-1),false);else clearAll()}else if(i<cur)cur--;
@@ -566,6 +576,11 @@ $('gForm').addEventListener('submit',e=>{e.preventDefault();const name=$('gIn').
   saveGroups();$('gForm').hidden=true;render()});
 $('pickG').addEventListener('click',e=>{const c=e.target.closest('[data-pg]');if(!c)return;const g=grp(c.dataset.pg);if(!g)return;
   if(g.ids.includes(pickFor))g.ids=g.ids.filter(v=>v!==pickFor);else putIn(g,pickFor);saveGroups();render()});
+$('renForm').addEventListener('submit',e=>{e.preventDefault();const t=tracks.find(x=>x.id===pickFor);if(!t)return;
+  const n=$('renIn').value.replace(/\s+/g,' ').trim().slice(0,120);if(!n){$('renIn').focus();return}
+  customNames[t.id]=n;saveNames();t.name=n;t.named=true;if(t.kind==='yt')saveYT(t);
+  render();if(tracks[cur]===t){showTitle();if('mediaSession' in navigator&&navigator.mediaSession.metadata)try{navigator.mediaSession.metadata.title=n}catch(x){}}
+  $('renMsg').textContent='Nom enregistré ✓';$('renIn').blur()});
 $('pickOk').onclick=()=>{$('pick').hidden=true};
 document.addEventListener('keydown',e=>{
   if(e.target.matches('input,button,textarea'))return;
