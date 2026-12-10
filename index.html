@@ -182,7 +182,7 @@ input[type=range]:focus-visible{outline:2px solid var(--org);outline-offset:2px}
 <div class="pick" id="pick" hidden>
 <div class="pt" id="pickT"></div>
 <div class="pg" id="pickG"></div>
-<div class="row"><button class="btn" id="pickNew" type="button">+ Album ou style</button><span class="sp"></span><button class="btn" id="pickOk" type="button">Fermer</button></div>
+<div class="row"><span class="sp"></span><button class="btn" id="pickOk" type="button">Fermer</button></div>
 </div>
 <div class="tools">
 <button class="btn" id="add">+ Fichiers</button>
@@ -398,21 +398,23 @@ function render(){
   $('total').textContent=fmt(q.reduce((a,i)=>a+(isFinite(tracks[i].dur)?tracks[i].dur:0),0));
   if(!$('pick').hidden)renderPick();
 }
-function setView(v){view=v;saveGroups();render();const c=$('gbar').querySelector('[aria-selected=true]');c&&c.scrollIntoView({inline:'nearest',block:'nearest'})}
-let gKindSel='group';
+function setView(v){view=v;$('gForm').hidden=true;$('pick').hidden=true;saveGroups();render();const c=$('gbar').querySelector('[aria-selected=true]');c&&c.scrollIntoView({inline:'nearest',block:'nearest'})}
+let gKindSel='style';
 let editSid=null;
-function setKind(k){gKindSel=k;$('gKind').querySelectorAll('[data-k]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===k));
-  if(gMode!=='rename'&&gMode!=='restyle')$('gLab').textContent=k==='album'?'Nom du nouvel album':k==='style'?'Nom du nouveau style':'Nom du nouveau groupe'}
-function openGForm(mode,sid){gMode=mode;const g=mode==='restyle'?grp(sid):curGroup();editSid=sid||null;const isAl=g&&g.kind==='album';
+function setKind(k){gKindSel=k}
+function openGForm(mode,sid){
+  // le formulaire n'existe que dans « Par album » et « Par style »
+  if(view!=='album'&&view!=='style')return;
+  gMode=mode;editSid=sid||null;const g=sid?grp(sid):null,isAl=g?g.kind==='album':view==='album';
+  gKindSel=isAl?'album':'style';$('gKind').hidden=true;
   $('gFormDel').hidden=mode!=='restyle';$('gFormDel').textContent=isAl?'Supprimer cet album':'Supprimer ce style';delete $('gFormDel').dataset.armed;
-  $('gKind').hidden=mode==='rename'||mode==='restyle'||mode==='style'||mode==='album';setKind(mode==='album'?'album':'style');
-  if(mode==='restyle'){$('gLab').textContent=isAl?'Nouveau nom de l\'album':'Nouveau nom du style';$('gIn').value=g?g.name:'';$('gForm').hidden=false;$('gIn').focus();return}
-  $('gLab').textContent=mode==='rename'?'Nouveau nom du groupe':mode==='style'?'Nom du nouveau style':mode==='album'?'Nom du nouvel album':'Nom du nouveau style';
-  $('gIn').value=mode==='rename'&&g?g.name:'';$('gForm').hidden=false;$('gIn').focus()}
+  $('gLab').textContent=mode==='restyle'?(isAl?'Renommer l\'album':'Renommer le style'):(isAl?'Nouvel album':'Nouveau style');
+  $('gIn').placeholder=isAl?'Ex. : Mes favoris, Dance 90…':'Ex. : Papa, Techno, Disney…';
+  $('gIn').value=mode==='restyle'&&g?g.name:'';$('gForm').hidden=false;$('gIn').focus()}
 function renderPick(){
   const t=tracks.find(x=>x.id===pickFor);if(!t){$('pick').hidden=true;return}
   $('pickT').textContent='Ranger « '+t.name+' » dans :';
-  $('pickG').innerHTML=groups.length?groups.map(g=>`<button class="chip" type="button" data-pg="${esc(g.id)}" aria-pressed="${g.ids.includes(pickFor)}">${g.ids.includes(pickFor)?'✓ ':''}${esc(gLabel(g))}</button>`).join(''):'<span class="pt">Aucun album ni style pour l\'instant : crée-en un.</span>';
+  $('pickG').innerHTML=groups.length?groups.map(g=>`<button class="chip" type="button" data-pg="${esc(g.id)}" aria-pressed="${g.ids.includes(pickFor)}">${g.ids.includes(pickFor)?'✓ ':''}${esc(gLabel(g))}</button>`).join(''):'<span class="pt">Aucun album ni style pour l\'instant. Crée-les dans « Par album » ou « Par style ».</span>';
 }
 function showTitle(){const t=tracks[cur];if(t)$('title').textContent=`${cur+1}. ${t.name} (${fmt(t.dur)}) *** `}
 
@@ -564,7 +566,6 @@ $('gForm').addEventListener('submit',e=>{e.preventDefault();const name=$('gIn').
   saveGroups();$('gForm').hidden=true;render()});
 $('pickG').addEventListener('click',e=>{const c=e.target.closest('[data-pg]');if(!c)return;const g=grp(c.dataset.pg);if(!g)return;
   if(g.ids.includes(pickFor))g.ids=g.ids.filter(v=>v!==pickFor);else putIn(g,pickFor);saveGroups();render()});
-$('pickNew').onclick=()=>openGForm('pick');
 $('pickOk').onclick=()=>{$('pick').hidden=true};
 document.addEventListener('keydown',e=>{
   if(e.target.matches('input,button,textarea'))return;
