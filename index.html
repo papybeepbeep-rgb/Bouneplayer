@@ -208,7 +208,19 @@ input[type=range]:focus-visible{outline:2px solid var(--org);outline-offset:2px}
 <input type="file" id="fi" accept="audio/*,.mp3,.ogg,.wav,.flac,.m4a" multiple hidden>
 <input type="file" id="fd" webkitdirectory multiple hidden>
 </section>
-<p class="note">Ajoute tes MP3 ou des liens YouTube. Le bouton ＋ d'un morceau le range dans tes albums ou styles ; « Par album » et « Par style » montrent tes albums et tes styles. Raccourcis : espace, ← →. Tes morceaux restent sur ton appareil et la playlist est gardée pour la prochaine fois.</p>
+<style>
+.dupbg{position:fixed;inset:0;background:#000b;display:flex;align-items:flex-end;justify-content:center;padding:16px 16px max(env(safe-area-inset-bottom),20px);z-index:50}
+.dupbg[hidden]{display:none}
+.dupbox{width:100%;max-width:460px;background:linear-gradient(180deg,var(--skin2),var(--skin));border:1px solid #000;border-radius:8px;padding:16px;display:grid;gap:12px;box-shadow:inset 1px 1px 0 var(--edge),0 14px 30px #000a}
+.dupbox b{color:var(--org);font-size:17px}
+.dupbox p{margin:0;font-size:16px;line-height:1.4}
+.dupbox .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+</style>
+<div class="dupbg" id="dup" role="dialog" aria-modal="true" aria-labelledby="dupT" hidden>
+<div class="dupbox"><b id="dupT">Déjà dans ta playlist</b><p id="dupX"></p>
+<div class="two"><button class="btn" id="dupSkip" type="button">Ne pas l'ajouter</button><button class="btn warn" id="dupRep" type="button">Remplacer l'ancien</button></div></div>
+</div>
+<p class="note">Ajoute tes MP3 ou des liens YouTube. Le bouton ＋ d'un morceau le range dans tes albums ou styles ; « Par album » et « Par style » montrent tes albums et tes styles. Raccourcis : espace, ← →. Si un morceau est déjà dans ta playlist, l'appli te demande quoi faire. Tes morceaux restent sur ton appareil et la playlist est gardée pour la prochaine fois.</p>
 </div>
 
 <script>
@@ -279,9 +291,11 @@ function fetchTitle(t){
 }
 function addYT(txt){
   const ids=ytIds(txt);
-  ids.forEach(vid=>{const t=pushYT(newId(),'Recherche du titre…',vid);saveYT(t);fetchTitle(t);addToOpenGroup(t.id)});
+  let added=0;
+  ids.forEach(vid=>{const old=tracks.find(t=>t.kind==='yt'&&t.vid===vid);if(old){queueDup({kind:'yt',vid,old});return}
+    added++;const t=pushYT(newId(),'Recherche du titre…',vid);saveYT(t);fetchTitle(t);addToOpenGroup(t.id)});
   render();if(cur<0&&tracks.length)load(0,false);
-  return ids.length;
+  return{n:ids.length,added};
 }
 
 // ---------- Fichiers ----------
@@ -327,16 +341,38 @@ function pushTrack(id,name,blob){
   p.onloadedmetadata=()=>{t.dur=p.duration;render();p.removeAttribute('src')};
   readTags(blob).then(g=>{t.artist=g.artist||'';t.album=g.album||'';t.genre=g.genre||'';if(customNames[t.id])return;if(!g.title){if(g.album)render();return}const n=g.artist?fmtName(g.artist+' - '+g.title):cleanTitle(g.title);if(n!==t.name||g.album){t.name=n;render();if(tracks[cur]===t)showTitle()}});
 }
-function addFiles(files){
+async function findDupFile(f){
+  const c=tracks.filter(t=>t.kind==='file'&&t.size===f.size);if(!c.length)return null;
+  const a=new Uint8Array(await f.slice(0,8192).arrayBuffer());
+  for(const t of c){try{const bl=await(await fetch(t.url)).blob(),b=new Uint8Array(await bl.slice(0,8192).arrayBuffer());
+    if(a.length===b.length&&a.every((v,k)=>v===b[k]))return t}catch(e){}}
+  return null;
+}
+async function addFiles(files){
   const ok=[...files].filter(f=>f.type.startsWith('audio/')||/\.(mp3|ogg|wav|flac|m4a|aac|opus)$/i.test(f.name));
-  ok.forEach(f=>{
+  for(const f of ok){
+    const old=await findDupFile(f);if(old){queueDup({kind:'file',f,old});continue}
     const id=newId(),name=clean(f.name);
     pushTrack(id,name,f);addToOpenGroup(id);
     f.arrayBuffer().then(b=>DB.put({id,name,blob:new Blob([b],{type:f.type||'audio/mpeg'})})).catch(()=>{});
-  });
+  }
   render();
   if(cur<0&&tracks.length)load(0,false);
 }
+// ---------- Doublons : ne pas ajouter, ou remplacer l'ancien ----------
+let dupQ=[];
+const whereIs=t=>{const g=groups.filter(x=>x.ids.includes(t.id)).map(gLabel);return g.length?'rangé dans '+g.join(', '):'dans « Tout »'};
+function queueDup(d){dupQ.push(d);if($('dup').hidden)nextDup()}
+function nextDup(){const d=dupQ[0];if(!d){$('dup').hidden=true;return}
+  $('dupX').textContent=`« ${d.old.name} » est déjà ${whereIs(d.old)}.`+(dupQ.length>1?` (${dupQ.length} doublons à traiter)`:'');
+  $('dup').hidden=false;$('dupSkip').focus()}
+function replaceTrack(d){const old=d.old,i=tracks.indexOf(old);if(i<0)return;
+  if(customNames[old.id]){delete customNames[old.id];saveNames()}
+  if(d.kind==='yt'){old.named=false;old.dur=NaN;saveYT(old);fetchTitle(old);render();return}
+  const wasCur=i===cur;if(wasCur)stop();
+  URL.revokeObjectURL(old.url);tracks.splice(i,1);pushTrack(old.id,clean(d.f.name),d.f);const nt=tracks.pop();tracks.splice(i,0,nt);
+  d.f.arrayBuffer().then(b=>DB.put({id:old.id,name:nt.name,blob:new Blob([b],{type:d.f.type||'audio/mpeg'})})).catch(()=>{});
+  render();if(wasCur)load(i,false)}
 async function restore(){
   const rows=await DB.all();if(!rows||!rows.length)return;
   let ord=[];try{ord=JSON.parse(localStorage.getItem('boune-order')||'[]')}catch(e){}
@@ -531,8 +567,8 @@ $('fd').onchange=e=>{addFiles([...e.target.files].sort((a,b)=>a.webkitRelativePa
 const ytForm=$('ytForm');
 $('addYT').onclick=()=>{ytForm.hidden=!ytForm.hidden;$('ytMsg').textContent='';if(!ytForm.hidden)$('ytIn').focus()};
 $('ytCancel').onclick=()=>{ytForm.hidden=true};
-ytForm.addEventListener('submit',e=>{e.preventDefault();const n=addYT($('ytIn').value);
-  if(n){$('ytIn').value='';$('ytMsg').textContent=n+(n>1?' liens ajoutés':' lien ajouté');setTimeout(()=>{ytForm.hidden=true},900)}
+ytForm.addEventListener('submit',e=>{e.preventDefault();const {n,added}=addYT($('ytIn').value);
+  if(n){$('ytIn').value='';$('ytMsg').textContent=added?added+(added>1?' liens ajoutés':' lien ajouté'):'Déjà dans ta playlist';setTimeout(()=>{ytForm.hidden=true},900)}
   else $('ytMsg').textContent='Aucun lien YouTube reconnu'});
 $('sort').onclick=()=>{const g=curGroup();
   if(g){const nm=id=>(tracks.find(t=>t.id===id)||{name:''}).name;g.ids.sort((a,b)=>byName(nm(a),nm(b)));saveGroups();render();return}
@@ -598,6 +634,8 @@ $('renForm').addEventListener('submit',e=>{e.preventDefault();const t=tracks.fin
   customNames[t.id]=n;saveNames();t.name=n;t.named=true;if(t.kind==='yt')saveYT(t);
   render();if(tracks[cur]===t){showTitle();if('mediaSession' in navigator&&navigator.mediaSession.metadata)try{navigator.mediaSession.metadata.title=n}catch(x){}}
   $('renMsg').textContent='Nom enregistré ✓';$('renIn').blur()});
+$('dupSkip').onclick=()=>{dupQ.shift();nextDup()};
+$('dupRep').onclick=()=>{const d=dupQ.shift();if(d)replaceTrack(d);nextDup()};
 $('pickOk').onclick=()=>{$('pick').hidden=true};
 document.addEventListener('keydown',e=>{
   if(e.target.matches('input,button,textarea'))return;
