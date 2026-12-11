@@ -13,6 +13,10 @@
 <meta name="apple-mobile-web-app-title" content="Boune Player">
 <meta name="claude:search" content="Lecteur MP3 rétro dans l'esprit des lecteurs de bureau des années 2000, avec écran LCD vert, titre défilant, visualiseur à barres et fenêtre de playlist. On y ajoute ses propres fichiers audio ou des liens YouTube, lus dans une fenêtre vidéo, puis on lit, met en pause, saute, mélange ou répète les morceaux. Quatre skins au choix : Phosphore vert, Acier bleu, Ambre et Prune rose, sur un boîtier métallique sombre.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://www.youtube.com">
+<link rel="preconnect" href="https://i.ytimg.com">
+<link rel="preconnect" href="https://www.google.com">
+<link rel="dns-prefetch" href="https://googlevideo.com">
 <link href="https://fonts.googleapis.com/css2?family=VT323&family=Chakra+Petch:wght@500;600&display=swap" rel="stylesheet">
 <style>
 /* VOICE: nostalgique, ludique, précis comme un vrai logiciel de 2001
@@ -295,6 +299,7 @@ function addYT(txt){
   ids.forEach(vid=>{const old=tracks.find(t=>t.kind==='yt'&&t.vid===vid);if(old){queueDup({kind:'yt',vid,old});return}
     added++;const t=pushYT(newId(),'Recherche du titre…',vid);saveYT(t);fetchTitle(t);addToOpenGroup(t.id)});
   render();if(cur<0&&tracks.length)load(0,false);
+  if(added)loadYT().catch(()=>{});
   return{n:ids.length,added};
 }
 
@@ -382,6 +387,8 @@ async function restore(){
   // reprendre au début du morceau où on s'était arrêté
   let last=-1;try{last=tracks.findIndex(t=>String(t.id)===localStorage.getItem('boune-cur'))}catch(e){}
   render();load(last>=0?last:0,false);
+  // préparer le lecteur YouTube dès l'ouverture : la première vidéo démarre plus vite
+  if(tracks.some(t=>t.kind==='yt'))setTimeout(()=>{loadYT().catch(()=>{})},300);
 }
 // ---------- Groupes ----------
 let groups=[],view='all',queue=[],pickFor=null,gMode='new',hideStyled=true,openSec={};
